@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>RAHIM IoT Control</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+  --bg:#050a18;
+  --accent:#00f0ff;
+  --muted:#99b7c6;
+  --panel:#0d1726;
+  --glass:rgba(255,255,255,0.05);
+}
+body{
+  margin:0;
+  font-family: 'Poppins',sans-serif;
+  background:linear-gradient(180deg,#020617,#041226);
+  color:#e6f7ff;
+  display:flex;
+  flex-direction:column;
+  min-height:100vh;
+}
+header{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+  background:rgba(0,240,255,0.04);
+  box-shadow:0 2px 12px rgba(0,240,255,0.1);
+}
+header img{
+  width:50px;height:50px;margin-right:12px;
+}
+h1{font-size:20px;margin:0;color:var(--accent);}
+.container{
+  flex:1;
+  padding:16px;
+  display:grid;
+  grid-template-columns:1fr;
+  gap:16px;
+}
+@media(min-width:900px){
+  .container{grid-template-columns:320px 1fr;}
+}
+.card{
+  background:var(--glass);
+  border-radius:12px;
+  padding:14px;
+  border:1px solid rgba(255,255,255,0.05);
+  backdrop-filter:blur(10px);
+}
+.btn{
+  padding:10px 14px;
+  border-radius:10px;
+  background:linear-gradient(90deg,var(--accent),#009dff);
+  color:#001820;
+  font-weight:700;
+  border:none;
+  cursor:pointer;
+  width:100%;
+  margin-top:6px;
+}
+.btn.ghost{
+  background:transparent;
+  color:var(--accent);
+  border:1px solid rgba(0,240,255,0.2);
+}
+.metric{font-size:28px;font-weight:700;color:#fff;}
+.muted{color:var(--muted);font-size:12px;}
+footer{
+  text-align:center;
+  padding:12px;
+  color:var(--muted);
+  font-size:12px;
+}
+#chartWrap{height:260px;}
+</style>
+</head>
+<body>
+<header>
+  <img src="assets/logo.png" alt="logo" onerror="this.style.display='none'">
+  <h1>RAHIM IoT Control</h1>
+</header>
+
+<div class="container">
+  <!-- Left Panel -->
+  <div>
+    <div class="card">
+      <div>
+        <div class="muted">Status Bluetooth</div>
+        <div id="connStatus" style="margin:6px 0">🔴 Disconnected</div>
+        <button id="scanBtn" class="btn ghost">Scan Devices</button>
+        <select id="deviceList" style="width:100%;margin-top:8px;padding:10px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,0.1);border-radius:8px;"></select>
+        <button id="connectBtn" class="btn">Connect</button>
+        <button id="disconnectBtn" class="btn ghost">Disconnect</button>
+      </div>
+
+      <hr style="border:none;height:1px;background:rgba(255,255,255,0.1);margin:12px 0">
+
+      <div>
+        <div class="muted">Lampu Pin 7</div>
+        <button id="lampOnBtn" class="btn">💡 Lampu ON</button>
+        <button id="lampOffBtn" class="btn ghost">Lampu OFF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Panel -->
+  <div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div><div class="muted">Suhu</div><div id="tempVal" class="metric">-- °C</div></div>
+        <div style="text-align:right;"><div class="muted">Kelembapan</div><div id="humVal" class="metric">-- %</div></div>
+      </div>
+      <div id="chartWrap"><canvas id="chartCanvas"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<footer>© 2025 RAHIM IoT Control</footer>
+
+<script>
+let isCordova = !!window.bluetoothSerial;
+let isConnected = false;
+let history = [];
+const connStatus = document.getElementById('connStatus');
+const tempVal = document.getElementById('tempVal');
+const humVal = document.getElementById('humVal');
+
+const chart = new Chart(document.getElementById('chartCanvas'), {
+  type:'line',
+  data:{labels:[],datasets:[
+    {label:'Suhu °C',data:[],borderColor:'#00f0ff',borderWidth:2,tension:0.25},
+    {label:'Kelembapan %',data:[],borderColor:'#00b7ff',borderWidth:2,tension:0.25}
+  ]},
+  options:{animation:false,responsive:true,scales:{x:{ticks:{color:'#99b7c6'}},y:{ticks:{color:'#99b7c6'}}}}
+});
+
+function updateUI(temp,hum){
+  tempVal.textContent = `${temp.toFixed(1)} °C`;
+  humVal.textContent = `${hum.toFixed(0)} %`;
+  const t = new Date().toLocaleTimeString();
+  history.push({t,temp,hum});
+  if(history.length>30)history.shift();
+  chart.data.labels = history.map(x=>x.t);
+  chart.data.datasets[0].data = history.map(x=>x.temp);
+  chart.data.datasets[1].data = history.map(x=>x.hum);
+  chart.update();
+}
+
+function logStatus(txt,color='white'){
+  connStatus.textContent = txt;
+  connStatus.style.color=color;
+}
+
+function connectHC05(){
+  const addr=document.getElementById('deviceList').value;
+  if(!addr){alert('Pilih perangkat HC-05 dahulu');return;}
+  if(!isCordova){alert('Gunakan versi APK untuk koneksi nyata.');return;}
+  bluetoothSerial.connect(addr,()=>{
+    isConnected=true;
+    logStatus('🟢 Connected','aqua');
+    bluetoothSerial.subscribe('\n',data=>handleData(String(data).trim()));
+  },err=>{logStatus('🔴 Gagal konek','red');console.log(err);});
+}
+
+function disconnectHC05(){
+  if(!isCordova){return;}
+  bluetoothSerial.disconnect(()=>{isConnected=false;logStatus('🔴 Disconnected','red');});
+}
+
+function handleData(line){
+  console.log('RX:',line);
+  const m=line.match(/T[:=]([0-9.]+)\s*H[:=]([0-9.]+)/i);
+  if(m){updateUI(parseFloat(m[1]),parseFloat(m[2]));}
+}
+
+function send(cmd){
+  if(!isCordova||!isConnected){return;}
+  bluetoothSerial.write(cmd+'\n');
+}
+
+document.getElementById('scanBtn').onclick=()=>{
+  const list=document.getElementById('deviceList');
+  list.innerHTML='';
+  if(!isCordova){
+    const o=document.createElement('option');o.text='Mock HC-05';list.add(o);
+    logStatus('Mock mode aktif','gray');
+    return;
+  }
+  bluetoothSerial.list(devs=>{
+    devs.forEach(d=>{
+      const o=document.createElement('option');
+      o.text=`${d.name||'HC-05'} (${d.address})`;o.value=d.address;
+      list.add(o);
+    });
+  });
+};
+document.getElementById('connectBtn').onclick=connectHC05;
+document.getElementById('disconnectBtn').onclick=disconnectHC05;
+document.getElementById('lampOnBtn').onclick=()=>send('L1ON');
+document.getElementById('lampOffBtn').onclick=()=>send('L1OFF');
+
+if(!isCordova){
+  // mock data
+  setInterval(()=>{
+    const t=25+Math.random()*5,h=60+Math.random()*10;
+    updateUI(t,h);
+  },2000);
+}
+</script>
+</body>
+</html>
